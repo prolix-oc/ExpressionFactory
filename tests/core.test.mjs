@@ -9,7 +9,7 @@ import { writeArchive } from "../dist/main/archives.js";
 import { buildRecipe, DEFAULT_SETTINGS, emptyCharacterSlots, slotKey, spriteName } from "../dist/shared/project.js";
 import { MODELS, modelSpec } from "../dist/shared/models.js";
 import { bulkUpscaleTargets, estimateGenerationAnlas, pendingUpscaleIds, upscaleAnlas, upscaleResults } from "../dist/shared/anlas.js";
-import { fetchOpusAllowance, firstPng, generationBody, referenceFrame, upscaleImage } from "../dist/main/novelai.js";
+import { fetchAccountAllowance, firstPng, generationBody, referenceFrame, upscaleImage } from "../dist/main/novelai.js";
 
 const png = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAACklEQVR4nGNgAAIAAAUAAXpeqz8AAAAASUVORK5CYII=", "base64");
 
@@ -593,29 +593,65 @@ test("upscale sends the PNG to NovelAI's dedicated endpoint and reads its ZIP", 
   assert.deepEqual(Buffer.from(await upscaleImage(credential, png, new AbortController().signal)), png);
 });
 
-test("NovelAI Opus usage keeps remaining, extra, refill and eligibility separate", async (t) => {
+test("NovelAI account allowance parses Opus usage and Anlas balance across tiers", async (t) => {
+  let status = 200;
   let subscription;
   t.mock.method(globalThis, "fetch", async (url, request) => {
     assert.equal(url, "https://image.novelai.net/user/subscription");
     assert.equal(request.headers.Authorization, "Bearer test-credential");
+    if (status !== 200) return new Response(null, { status });
     return Response.json(subscription);
   });
   for (const [input, result] of [
-    [{ tier: 3, active: true, usage: { percent: 63.5, purchasedPercent: 25, isNegative: false, timeUntilNextPercent: 7200 } },
-      { opus: true, v5Available: true, usage: { remainingPercent: 63.5, extraPercent: 25, refillPercentPerDay: 12 } }],
+    [{
+      tier: 3, active: true,
+      trainingStepsLeft: { fixedTrainingStepsLeft: 9600, purchasedTrainingSteps: 250 },
+      usage: { percent: 63.5, purchasedPercent: 25, isNegative: false, timeUntilNextPercent: 7200 },
+    }, {
+      opus: true, v5Available: true,
+      usage: { remainingPercent: 63.5, extraPercent: 25, refillPercentPerDay: 12 },
+      anlas: { subscription: 9600, purchased: 250 },
+    }],
     [{ tier: 3, active: true, usage: { percent: 132, isNegative: false, timeUntilNextPercent: 0 } },
-      { opus: true, v5Available: true, usage: { remainingPercent: 132, extraPercent: 0, refillPercentPerDay: null } }],
-    [{ tier: 3, active: true, usage: { percent: -1, isNegative: true } },
-      { opus: true, v5Available: false, usage: { remainingPercent: 0, extraPercent: 0, refillPercentPerDay: null } }],
-    [{ tier: 3, active: true, usage: { percent: "63", isNegative: false } }, { opus: true, v5Available: true, usage: null }],
-    [{ tier: 3, active: true }, { opus: true, v5Available: null, usage: null }],
-    [{ tier: 3, active: false, usage: { percent: 40, isNegative: false } }, { opus: false, v5Available: false, usage: null }],
-    [{ tier: 2, active: true }, { opus: false, v5Available: false, usage: null }],
+      { opus: true, v5Available: true, usage: { remainingPercent: 132, extraPercent: 0, refillPercentPerDay: null }, anlas: null }],
+    [{
+      tier: 3, active: true,
+      trainingStepsLeft: { fixedTrainingStepsLeft: -5, purchasedTrainingSteps: 120.9 },
+      usage: { percent: -1, isNegative: true },
+    }, {
+      opus: true, v5Available: false,
+      usage: { remainingPercent: 0, extraPercent: 0, refillPercentPerDay: null },
+      anlas: { subscription: 0, purchased: 120 },
+    }],
+    [{
+      tier: 3, active: true,
+      trainingStepsLeft: { fixedTrainingStepsLeft: 10000, purchasedTrainingSteps: 0 },
+      usage: { percent: "63", isNegative: false },
+    }, { opus: true, v5Available: true, usage: null, anlas: { subscription: 10000, purchased: 0 } }],
+    [{ tier: 3, active: true, trainingStepsLeft: { fixedTrainingStepsLeft: "100", purchasedTrainingSteps: 0 } },
+      { opus: true, v5Available: null, usage: null, anlas: null }],
+    [{ tier: 3, active: true, trainingStepsLeft: { fixedTrainingStepsLeft: 100 } },
+      { opus: true, v5Available: null, usage: null, anlas: null }],
+    [{
+      tier: 3, active: false,
+      trainingStepsLeft: { fixedTrainingStepsLeft: 0, purchasedTrainingSteps: 250 },
+      usage: { percent: 40, isNegative: false },
+    }, { opus: false, v5Available: false, usage: null, anlas: { subscription: 0, purchased: 250 } }],
+    [{
+      tier: 2, active: true,
+      trainingStepsLeft: { fixedTrainingStepsLeft: 1000, purchasedTrainingSteps: 0 },
+    }, { opus: false, v5Available: false, usage: null, anlas: { subscription: 1000, purchased: 0 } }],
+    [{
+      tier: 0, active: false,
+      trainingStepsLeft: { fixedTrainingStepsLeft: 0, purchasedTrainingSteps: 0 },
+    }, { opus: false, v5Available: false, usage: null, anlas: { subscription: 0, purchased: 0 } }],
     [{}, null],
   ]) {
     subscription = input;
-    assert.deepEqual(await fetchOpusAllowance("test-credential"), result);
+    assert.deepEqual(await fetchAccountAllowance("test-credential"), result);
   }
+  status = 401;
+  assert.equal(await fetchAccountAllowance("test-credential"), null);
 });
 
 test("every starter expression requests a full-body sprite, transparent only where the model has alpha", async (t) => {

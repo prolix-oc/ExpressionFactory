@@ -73,11 +73,14 @@ small { font-size: 11px; }
 .title-project { min-width: 0; border-left: 1px solid var(--border); padding-left: 11px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .novelai-account { margin-left: auto; display: flex; align-items: center; flex: none; gap: 9px; }
 .token-button { min-width: max-content; padding: 5px 9px; font-size: 12px; -webkit-app-region: no-drag; }
-.opus-usage {
-  padding: 5px 8px; border: 1px solid var(--border); border-radius: 6px; color: var(--muted);
-  font-size: 12px; font-variant-numeric: tabular-nums; white-space: nowrap; -webkit-app-region: no-drag;
+.account-meters {
+  display: inline-flex; align-items: center; border: 1px solid var(--border); border-radius: 6px;
+  color: var(--muted); font-size: 12px; font-variant-numeric: tabular-nums; white-space: nowrap;
+  -webkit-app-region: no-drag;
 }
-.opus-usage strong { color: var(--text); font-weight: 600; }
+.account-meter { padding: 5px 8px; }
+.account-meter + .account-meter { border-left: 1px solid var(--border); }
+.account-meter strong { color: var(--text); font-weight: 600; }
 .status-dot { display: inline-block; vertical-align: 1px; height: 7px; width: 7px; margin-right: 7px; border-radius: 50%; background: #a89182; }
 .status-dot.connected { background: var(--green); }
 
@@ -348,7 +351,10 @@ dialog:has(.compare) { width: min(820px, calc(100vw - 40px)); max-height: calc(1
 
 @media (max-width: 700px) {
   .titlebar { gap: 8px; padding-right: 10px; }
+  .titlebar.win h1 { display: none; }
   .title-project { display: none; }
+  .novelai-account { gap: 6px; }
+  .account-meter { padding: 5px 6px; }
   .bulk-status { grid-template-columns: minmax(0, 1fr) auto; gap: 8px 12px; }
   .bulk-status-meter { grid-column: 1 / -1; order: 3; }
   .workspace, .workspace:has(.inspector) {

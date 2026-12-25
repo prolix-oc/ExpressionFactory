@@ -106,12 +106,18 @@ export interface OpusUsage {
   refillPercentPerDay: number | null;
 }
 
-export interface OpusAllowance {
+export interface AnlasBalance {
+  subscription: number;
+  purchased: number;
+}
+
+export interface AccountAllowance {
   /** Active Opus subscription: covers the first image of an eligible generation. */
   opus: boolean;
   /** V5 usage meter still has budget. null when NovelAI reports no meter for the account. */
   v5Available: boolean | null;
   usage: OpusUsage | null;
+  anlas: AnlasBalance | null;
 }
 
 export interface DesktopAPI {
@@ -121,7 +127,7 @@ export interface DesktopAPI {
   attachReference(): Promise<Reference | null>;
   dropReference(bytes: Uint8Array, name: string): Promise<Reference>;
   importSprite(projectId: string, selection: Selection): Promise<Project | null>;
-  opusAllowance(): Promise<OpusAllowance | null>;
+  accountAllowance(): Promise<AccountAllowance | null>;
   generate(projectId: string, selection: Selection, seed?: number): Promise<Project>;
   generateBulk(projectId: string, characterId: string, outfitIds?: string[]): Promise<void>;
   upscaleBulk(projectId: string, characterId: string, outfitIds: string[], quotedAnlas: number): Promise<void>;

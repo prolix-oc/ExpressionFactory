@@ -4,7 +4,7 @@ import { mkdir, readFile, rename, rm, stat, writeFile } from "node:fs/promises";
 import { basename, dirname, extname, join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { Library } from "./library.js";
-import { checkToken, fetchOpusAllowance, generateImage, isPng, referenceFrame, upscaleImage, type ReferenceFrame } from "./novelai.js";
+import { checkToken, fetchAccountAllowance, generateImage, isPng, referenceFrame, upscaleImage, type ReferenceFrame } from "./novelai.js";
 import { writeArchive } from "./archives.js";
 import { bulkUpscaleTargets, UPSCALE_FACTOR, upscaleAnlas } from "../shared/anlas.js";
 import { modelSpec, referencesForModel, type ModelId } from "../shared/models.js";
@@ -311,10 +311,10 @@ function registerHandlers() {
     }
     return library.edit(projectId, edit);
   });
-  bind("opusAllowance", async () => {
+  bind("accountAllowance", async () => {
     const credential = token;
     if (!credential) return null;
-    const allowance = await fetchOpusAllowance(credential);
+    const allowance = await fetchAccountAllowance(credential);
     return token === credential ? allowance : null;
   });
   bind("connect", async (value) => saveToken(await checkToken(value)));

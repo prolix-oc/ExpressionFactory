@@ -1,4 +1,4 @@
-import { characterSlots, slotKey, type Candidate, type Character, type OpusAllowance, type Project, type Recipe } from "./project.js";
+import { characterSlots, slotKey, type AccountAllowance, type Candidate, type Character, type Project, type Recipe } from "./project.js";
 import { dimensionsForSize, effectiveSettings, modelSpec, referencesForModel, type ModelId } from "./models.js";
 
 const normalPixels = 1_048_576;
@@ -6,12 +6,12 @@ export const UPSCALE_FACTOR = 2;
 export const MAX_UPSCALE_PIXELS = 3_145_728;
 
 /** Whether Opus covers the first image: V5 draws on the usage meter, older models only need the subscription. */
-function allowanceCoverage(model: ModelId, allowance: OpusAllowance | null) {
+function allowanceCoverage(model: ModelId, allowance: Pick<AccountAllowance, "opus" | "v5Available"> | null) {
   if (!allowance) return null;
   return modelSpec(model).metered ? allowance.v5Available : allowance.opus;
 }
 
-export function estimateGenerationAnlas(recipe: Recipe, allowance: OpusAllowance | null) {
+export function estimateGenerationAnlas(recipe: Recipe, allowance: Pick<AccountAllowance, "opus" | "v5Available"> | null) {
   const { model, size, steps } = effectiveSettings(recipe.settings);
   const spec = modelSpec(model);
   const { width, height } = dimensionsForSize(size);

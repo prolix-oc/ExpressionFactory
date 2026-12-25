@@ -1,7 +1,7 @@
 import { randomBytes, randomInt } from "node:crypto";
 import { unzipSync } from "fflate";
 import { dimensionsForSize, effectiveSettings, modelSpec, referencesForModel, type ModelId, type ModelReferences } from "../shared/models.js";
-import type { OpusAllowance, Recipe } from "../shared/project.js";
+import type { AccountAllowance, AnlasBalance, Recipe } from "../shared/project.js";
 
 const origin = "https://image.novelai.net";
 const MAX_RESPONSE = 28 * 1024 * 1024;
@@ -140,7 +140,16 @@ function nonnegative(value: unknown) {
   return typeof value === "number" && Number.isFinite(value) ? Math.max(0, value) : null;
 }
 
-export async function fetchOpusAllowance(token: string): Promise<OpusAllowance | null> {
+function parseAnlas(trainingStepsLeft: unknown): AnlasBalance | null {
+  if (!trainingStepsLeft || typeof trainingStepsLeft !== "object") return null;
+  const { fixedTrainingStepsLeft, purchasedTrainingSteps } = trainingStepsLeft as Record<string, unknown>;
+  const subscription = nonnegative(fixedTrainingStepsLeft);
+  const purchased = nonnegative(purchasedTrainingSteps);
+  if (subscription === null || purchased === null) return null;
+  return { subscription: Math.trunc(subscription), purchased: Math.trunc(purchased) };
+}
+
+export async function fetchAccountAllowance(token: string): Promise<AccountAllowance | null> {
   try {
     const response = await fetch(origin + "/user/subscription", {
       headers: { Authorization: "Bearer " + token }, cache: "no-store",
@@ -152,12 +161,13 @@ export async function fetchOpusAllowance(token: string): Promise<OpusAllowance |
     }
     const subscription = JSON.parse((await readBounded(response, 64 * 1024)).toString("utf8"));
     if (typeof subscription?.tier !== "number") return null;
-    if (subscription.tier !== 3 || subscription.active === false) return { opus: false, v5Available: false, usage: null };
+    const anlas = parseAnlas(subscription.trainingStepsLeft);
+    if (subscription.tier !== 3 || subscription.active === false) return { opus: false, v5Available: false, usage: null, anlas };
     if (subscription.active !== true) return null;
     const usage = subscription.usage;
     const v5Available = typeof usage?.isNegative === "boolean" ? !usage.isNegative : null;
     const remainingPercent = v5Available === false ? 0 : nonnegative(usage?.percent);
-    if (remainingPercent === null) return { opus: true, v5Available, usage: null };
+    if (remainingPercent === null) return { opus: true, v5Available, usage: null, anlas };
     const secondsPerPercent = nonnegative(usage?.timeUntilNextPercent);
     return {
       opus: true,
@@ -166,6 +176,7 @@ export async function fetchOpusAllowance(token: string): Promise<OpusAllowance |
         remainingPercent, extraPercent: nonnegative(usage?.purchasedPercent) ?? 0,
         refillPercentPerDay: secondsPerPercent ? nonnegative(86_400 / secondsPerPercent) : null,
       },
+      anlas,
     };
   } catch {
     return null;

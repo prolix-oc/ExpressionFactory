@@ -3,7 +3,7 @@ import {
   approvedSprites, assetURL, characterSlots, emotionsForOutfit, expressionForOutfits, findSelection,
   isEmptySlot, mergeableExpressions, projectWideExpression, slotKey,
   slotsForCharacter, slotsForEmotion,
-  type BulkAction, type BulkProgress, type Candidate, type DesktopAPI, type Edit, type ExpressionEdit, type OpusAllowance, type OpusUsage,
+  type AccountAllowance, type AnlasBalance, type BulkAction, type BulkProgress, type Candidate, type DesktopAPI, type Edit, type ExpressionEdit, type OpusUsage,
   type Project, type Selection,
 } from "../shared/project.js";
 import { dimensionsForSize, modelSpec } from "../shared/models.js";
@@ -42,16 +42,36 @@ function saveStoredRatios(ratios: WorkspaceRatios) {
   catch { /* Ignore storage restrictions. */ }
 }
 const percentFormat = new Intl.NumberFormat(undefined, { maximumFractionDigits: 1 });
+const anlasFormat = new Intl.NumberFormat(undefined);
 
-function OpusUsageBadge({ usage, exhausted }: { usage: OpusUsage; exhausted: boolean }) {
+function OpusUsageSegment({ usage, exhausted }: { usage: OpusUsage; exhausted: boolean }) {
   const { remainingPercent, extraPercent, refillPercentPerDay } = usage;
   const remaining = percentFormat.format(remainingPercent) + "% left";
   const extra = extraPercent > 0 ? " · +" + percentFormat.format(extraPercent) + "% extra" : "";
   const refill = refillPercentPerDay && remainingPercent < 100
     ? " · Refills at " + percentFormat.format(refillPercentPerDay) + "% per day" : "";
-  return <span className="opus-usage" title={"Opus V5 usage · " + (exhausted
-    ? "limit reached — V5 generations cost Anlas, V4.5 stays free" : remaining + extra + refill)}>
+  return <span className="account-meter" title={"Opus V5 usage · " + (exhausted
+    ? "limit reached — V5 generations cost Anlas; eligible V4.5 generations are included with Opus (check the estimate)" : remaining + extra + refill)}>
     Opus <strong>{exhausted ? "V5 limit reached" : remaining}</strong>{extra}
+  </span>;
+}
+
+function AnlasBalanceSegment({ anlas }: { anlas: AnlasBalance }) {
+  const total = anlas.subscription + anlas.purchased;
+  const breakdown = [
+    anlas.subscription > 0 ? anlasFormat.format(anlas.subscription) + " subscription" : "",
+    anlas.purchased > 0 ? anlasFormat.format(anlas.purchased) + " purchased" : "",
+  ].filter(Boolean).join(" + ");
+  return <span className="account-meter" title={"Anlas balance · " + (breakdown || "0 Anlas remaining")}>
+    Anlas <strong>{anlasFormat.format(total)}</strong>
+  </span>;
+}
+
+function AccountMeters({ allowance }: { allowance: AccountAllowance }) {
+  if (!allowance.usage && !allowance.anlas) return null;
+  return <span className="account-meters">
+    {allowance.usage && <OpusUsageSegment usage={allowance.usage} exhausted={allowance.v5Available === false} />}
+    {allowance.anlas && <AnlasBalanceSegment anlas={allowance.anlas} />}
   </span>;
 }
 
@@ -231,7 +251,8 @@ export function App() {
   const [modal, setModal] = useState<ModalName | PreviewTarget | null>(null);
   const [token, setToken] = useState<TokenStatus>("missing");
   const [connectionVersion, setConnectionVersion] = useState(0);
-  const [opusAllowance, setOpusAllowance] = useState<OpusAllowance | null>(null);
+  const [accountAllowance, setAccountAllowance] = useState<AccountAllowance | null>(null);
+  const refreshAccountRef = useRef<(() => void) | null>(null);
   const [loaded, setLoaded] = useState(false);
   const [busy, setBusy] = useState(false);
   const [imageAction, setImageAction] = useState<"generate" | "upscale" | null>(null);
@@ -255,6 +276,9 @@ export function App() {
     const unsubscribe = api.onBulkUpdate(({ progress, project: updated }) => {
       setBulk(progress);
       if (updated) acceptProject(updated);
+      if (updated || progress.phase === "failed" || progress.phase === "stopped") {
+        refreshAccountRef.current?.();
+      }
       if (progress.action === "upscale" && (progress.phase === "running" || progress.phase === "stopping")) {
         setUpscaleOffer(null);
       }
@@ -281,26 +305,36 @@ export function App() {
   }, []);
 
   useEffect(() => {
-    if (token === "missing") return;
+    if (token === "missing") {
+      refreshAccountRef.current = null;
+      return;
+    }
     let current = true;
-    let pending = false;
+    let inFlight = false;
+    let queued = false;
     function refresh() {
-      if (pending) return;
-      pending = true;
-      void api.opusAllowance().catch(() => null).then((allowance) => {
-        pending = false;
-        if (current) setOpusAllowance(allowance);
+      if (!current) return;
+      if (inFlight) { queued = true; return; }
+      inFlight = true;
+      queued = false;
+      void api.accountAllowance().catch(() => null).then((allowance) => {
+        inFlight = false;
+        if (!current) return;
+        setAccountAllowance(allowance);
+        if (queued) refresh();
       });
     }
-    if (!imageAction && !bulkRunning) refresh();
+    refreshAccountRef.current = refresh;
+    refresh();
     window.addEventListener("focus", refresh);
     const heartbeat = window.setInterval(() => { if (!document.hidden) refresh(); }, 60_000);
     return () => {
       current = false;
+      refreshAccountRef.current = null;
       window.removeEventListener("focus", refresh);
       window.clearInterval(heartbeat);
     };
-  }, [token, connectionVersion, imageAction, bulkRunning]);
+  }, [token, connectionVersion]);
 
   const project = projects.find((item) => item.id === projectId);
   const character = project?.characters.find((item) => item.id === characterId) ?? project?.characters[0];
@@ -520,6 +554,7 @@ export function App() {
       setError(messageFor(error));
     } finally {
       setImageAction(null);
+      refreshAccountRef.current?.();
     }
   }
 
@@ -615,8 +650,7 @@ export function App() {
         <h1>Expression Factory</h1>
         {project && <span className="title-project">{project.name}</span>}
         <div className="novelai-account">
-          {token !== "missing" && opusAllowance?.usage && <OpusUsageBadge usage={opusAllowance.usage}
-            exhausted={opusAllowance.v5Available === false} />}
+          {token !== "missing" && accountAllowance && <AccountMeters allowance={accountAllowance} />}
           <button className="token-button" type="button" onClick={() => setModal("connection")} disabled={!api}
             aria-label="NovelAI settings"><span className={token === "missing" ? "status-dot" : "status-dot connected"} />
             {token === "missing" ? "Connect NovelAI" : "NovelAI connected"}</button>
@@ -789,7 +823,7 @@ export function App() {
           update={update} generate={(seed) => void requestImage("generate", seed)}
           importSprite={() => void importSprite()} cancel={() => void cancel()}
           imageAction={imageAction} busy={busy} bulkRunning={bulkRunning} needsToken={token === "missing"}
-          deleteCandidate={() => setModal("deleteCandidate")} allowance={opusAllowance}
+          deleteCandidate={() => setModal("deleteCandidate")} allowance={accountAllowance}
           upscale={() => void requestImage("upscale")} history={slot?.candidates.length ? <section className="history">
             <h3>Candidates · {emotion?.name}</h3>
             <div className="history-list" key={selectedKey}>{slot.candidates.map((item, index) => {
@@ -834,12 +868,12 @@ export function App() {
       close={() => setModal(null)} save={addExpression} />}
     {modal === "connection" && <ConnectionDialog api={api} status={token} onStatus={(status) => {
       setToken(status);
-      setOpusAllowance(null);
+      setAccountAllowance(null);
       setConnectionVersion((version) => version + 1);
     }} close={() => setModal(null)} />}
     {modal === "export" && project && <ExportDialog api={api} project={project} characterId={character?.id}
       close={() => setModal(null)} notice={setNotice} />}
-    {modal === "generationSettings" && project && <GenerationSettingsDialog settings={project.settings} allowance={opusAllowance}
+    {modal === "generationSettings" && project && <GenerationSettingsDialog settings={project.settings} allowance={accountAllowance}
       close={() => setModal(null)} save={async (settings) => {
         await update({ kind: "settings", settings });
         setNotice("Saved project generation defaults");

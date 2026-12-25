@@ -2,7 +2,7 @@ import { useState } from "react";
 import { SAMPLERS, dimensionsForSize, modelSpec, type Settings } from "../shared/models.js";
 import {
   assetURL, buildRecipe, findSelection, spriteName,
-  type Candidate, type DesktopAPI, type Edit, type Named, type OpusAllowance, type Project, type Reference, type Selection,
+  type AccountAllowance, type Candidate, type DesktopAPI, type Edit, type Named, type Project, type Reference, type Selection,
 } from "../shared/project.js";
 import { estimateGenerationAnlas, UPSCALE_FACTOR, upscaleAnlas, MAX_UPSCALE_PIXELS } from "../shared/anlas.js";
 import { messageFor } from "./dialogs.js";
@@ -262,7 +262,7 @@ export function SpriteInspector({ project, selection, candidate, update, generat
   generate: (seed?: number) => void; importSprite: () => void;
   imageAction: "generate" | "upscale" | null; cancel: () => void;
   deleteCandidate: () => void; needsToken: boolean; busy: boolean; bulkRunning: boolean;
-  allowance: OpusAllowance | null; upscale: () => void; history: React.ReactNode;
+  allowance: AccountAllowance | null; upscale: () => void; history: React.ReactNode;
 }) {
   const { character, outfit, emotion, slot } = findSelection(project, selection);
   const recipe = buildRecipe(project, selection);
@@ -281,7 +281,7 @@ export function SpriteInspector({ project, selection, candidate, update, generat
     cost.usesAllowance ? "Uses Opus allowance" : cost.eligibilityUnknown ? "Paid rate before any allowance" : "",
     cost.references ? cost.references + " from Precise References"
       : !spec.references && recipe.references.length ? spec.label + " ignores Precise References" : "",
-    v5Exhausted ? "V5 usage limit reached · V4.5 stays free on Opus" : "",
+    v5Exhausted ? "V5 usage limit reached · eligible V4.5 generations included with Opus (check estimate)" : "",
   ].filter(Boolean).join(" · ");
   return <div className="sprite-inspector form-stack">
     <div><h3>{emotion.name}</h3><p className="muted">{character.name} / {outfit.name}</p>
